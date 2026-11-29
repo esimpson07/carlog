@@ -181,7 +181,21 @@ fn run() -> Result<(), Box<dyn Error>> {
             }
         }
         Commands::Remove { id } => {
-            println!("[remove] id={id}");
+            // finds the record of the index, and if it doesn't find one then returns Err
+            let Some(index) = data.records.iter().position(|r| r.id == id) else {
+                // returns the error
+                return Err(format!("no record with id {id}").into());
+            };
+
+            // removes the specified index's record
+            let removed = data.records.remove(index);
+            // saves to the storage before printing removed, in case of failure
+            storage::save(path, &data)?;
+
+            println!(
+                "Removed record #{}: {} on {} at {} mi, {}",
+                removed.id, removed.service, removed.vehicle, removed.miles, removed.date
+            );
         }
         Commands::Interval {
             vehicle,
