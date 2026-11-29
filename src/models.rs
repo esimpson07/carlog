@@ -2,7 +2,7 @@ use chrono::NaiveDate;
 use serde::{Deserialize, Serialize};
 
 /// a ServiceRecord stores all possible flags from a service
-#[derive(Serialize, Deserialize, Debug, Clone)]
+#[derive(Serialize, Deserialize)]
 pub struct ServiceRecord {
     /// record id for easy access deletion
     pub id: u32,
@@ -24,7 +24,7 @@ pub struct ServiceRecord {
 }
 
 /// a MaintenanceInterval is a recurring interval
-#[derive(Serialize, Deserialize, Debug, Clone)]
+#[derive(Serialize, Deserialize)]
 pub struct MaintenanceInterval {
     /// chooses the vehicle this applies to
     pub vehicle: String,
@@ -41,7 +41,7 @@ pub struct MaintenanceInterval {
 
 /// Data holds vector lists of ServiceRecords and MaintenanceIntervals,
 /// and gets serialized and deserialized for storage
-#[derive(Serialize, Deserialize, Debug, Clone, Default)]
+#[derive(Serialize, Deserialize, Default)]
 pub struct Data {
     /// lists of ServiceRecords
     pub records: Vec<ServiceRecord>,
