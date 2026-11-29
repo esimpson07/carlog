@@ -135,7 +135,50 @@ fn run() -> Result<(), Box<dyn Error>> {
             storage::save(path, &data)?;
         }
         Commands::List { vehicle, service } => {
-            println!("[list] vehicle={vehicle:?} service={service:?}");
+            // .iter() walks through all the records, but each .filter() keeps only the records
+            // where its closure returns true, and .collect() keeps the true-returning ones into a Vec
+            let mut records: Vec<&ServiceRecord> = data
+                .records
+                .iter()
+                .filter(|r| {
+                    vehicle
+                        .as_ref()
+                        .is_none_or(|v| r.vehicle.eq_ignore_ascii_case(v))
+                })
+                .filter(|r| {
+                    service
+                        .as_ref()
+                        .is_none_or(|s| r.service.eq_ignore_ascii_case(s))
+                })
+                .collect();
+
+            // check if there are any records, then print
+            if records.is_empty() {
+                println!("No records found.");
+                return Ok(());
+            }
+
+            // sorts by oldest dates first. Key is a tuple (date, id), so dates get compared first then ids
+            records.sort_by_key(|r| (r.date, r.id));
+
+            // pads all with different values (id with at least 4 characters, date with at least 10)
+            // so all the columns line up
+            println!(
+                "{:<4} {:<10} {:<15} {:<20} {:>9}  NOTES",
+                "ID", "DATE", "VEHICLE", "SERVICE", "MILES"
+            );
+            for r in records {
+                println!(
+                    "{:<4} {:<10} {:<15} {:<20} {:>9}  {}",
+                    r.id,
+                    r.date,
+                    r.vehicle,
+                    r.service,
+                    r.miles,
+                    // notes is Option<String>, and as_deref borrows so it doesn't move
+                    r.notes.as_deref().unwrap_or("")
+                );
+            }
         }
         Commands::Remove { id } => {
             println!("[remove] id={id}");
