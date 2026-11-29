@@ -24,7 +24,7 @@ enum Commands {
         #[arg(long)]
         miles: u32,
 
-        /// a date is the day the service was performed, like 11/29/2026
+        /// a date is the day the service was performed, like 2026-11-29
         #[arg(long)]
         date: Option<String>,
 
@@ -75,7 +75,7 @@ enum Commands {
         #[arg(long)]
         miles: u32,
 
-        /// the date the service is due, like 11/29/2026
+        /// the date the service is due, like 2026-11-29
         #[arg(long)]
         date: Option<String>,
 
