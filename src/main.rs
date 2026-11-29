@@ -1,3 +1,5 @@
+mod models;
+
 use clap::{Parser, Subcommand};
 
 /// carlog is a program that logs maintenance work on cars
@@ -69,17 +71,13 @@ enum Commands {
         every_months: Option<u32>,
     },
 
-    /// sets a fixed criteria that a specific, non-recurring service is due
+    /// reports what is coming up
     Due {
-        /// the miles that the service is due at, like 50000
+        /// the current mileage
         #[arg(long)]
         miles: u32,
 
-        /// the date the service is due, like 2026-11-29
-        #[arg(long)]
-        date: Option<String>,
-
-        /// the vehicle the service applies to
+        /// the vehicle in question
         #[arg(long)]
         vehicle: Option<String>,
     },
@@ -116,12 +114,8 @@ fn main() {
                 "[interval] vehicle={vehicle} service={service} every_miles={every_miles:?} every_months={every_months:?}"
             );
         }
-        Commands::Due {
-            miles,
-            date,
-            vehicle,
-        } => {
-            println!("[due] miles={miles} date={date:?} vehicle={vehicle:?}");
+        Commands::Due { miles, vehicle } => {
+            println!("[due] miles={miles} vehicle={vehicle:?}");
         }
     }
 }
