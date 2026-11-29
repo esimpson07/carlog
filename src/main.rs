@@ -1,7 +1,13 @@
 mod models;
 mod storage;
 
+use std::error::Error;
+use std::path::Path;
+
+use chrono::{Local, NaiveDate};
 use clap::{Parser, Subcommand};
+
+use models::ServiceRecord;
 
 /// carlog is a program that logs maintenance work on cars
 #[derive(Parser)]
@@ -29,7 +35,7 @@ enum Commands {
 
         /// a date is the day the service was performed, like 2026-11-29
         #[arg(long)]
-        date: Option<String>,
+        date: Option<NaiveDate>,
 
         /// a note is any text to go with a service record, like Example Notes
         #[arg(long)]
@@ -84,8 +90,19 @@ enum Commands {
     },
 }
 
+// main() calls run() to print any errors and exit with code 1
 fn main() {
+    if let Err(e) = run() {
+        eprintln!("error: {e}");
+        std::process::exit(1);
+    }
+}
+
+/// run() is responsible for the CLI interface, matching commands to their behaviors
+fn run() -> Result<(), Box<dyn Error>> {
     let cli = Cli::parse();
+    let path = Path::new(storage::DATA_FILE);
+    let mut data = storage::load(path)?;
 
     match cli.command {
         Commands::Add {
@@ -95,9 +112,27 @@ fn main() {
             date,
             notes,
         } => {
+            // gets the largest id from the data and then adds 1 to get the new id so they never repeat after a remove
+            let id = data.records.iter().map(|r| r.id).max().unwrap_or(0) + 1;
+            // date gets set to the specified date or the current, if none is specified
+            let date = date.unwrap_or_else(|| Local::now().date_naive());
+
+            let record = ServiceRecord {
+                id,
+                vehicle,
+                service,
+                date,
+                miles,
+                notes,
+            };
+            // prints out the confirmation of the record that was added, including id, service, vehicle, miles, and date
             println!(
-                "[add] vehicle={vehicle} service={service} miles={miles} date={date:?} notes={notes:?}"
+                "Added record #{}: {} on {} at {} mi, {}",
+                record.id, record.service, record.vehicle, record.miles, record.date
             );
+            // pushes the record and saves the data to the path
+            data.records.push(record);
+            storage::save(path, &data)?;
         }
         Commands::List { vehicle, service } => {
             println!("[list] vehicle={vehicle:?} service={service:?}");
@@ -119,4 +154,6 @@ fn main() {
             println!("[due] miles={miles} vehicle={vehicle:?}");
         }
     }
+
+    Ok(())
 }
