@@ -4,10 +4,14 @@ mod storage;
 use std::error::Error;
 use std::path::Path;
 
-use chrono::{Local, NaiveDate};
+use chrono::{Local, Months, NaiveDate};
 use clap::{Parser, Subcommand};
 
-use models::ServiceRecord;
+use models::{MaintenanceInterval, ServiceRecord};
+
+// default numbers for "due soon" (500 miles or 30 days)
+const DUE_SOON_MILES: i64 = 500;
+const DUE_SOON_DAYS: i64 = 30;
 
 /// carlog is a program that logs maintenance work on cars
 #[derive(Parser)]
@@ -69,12 +73,13 @@ enum Commands {
         #[arg(long)]
         service: String,
 
+        // ensures all values are 1 or greater, to avoid 0 or negative repeats
         /// repeats every N miles
-        #[arg(long)]
+        #[arg(long, value_parser = clap::value_parser!(u32).range(1..))]
         every_miles: Option<u32>,
 
         /// repeats every N months
-        #[arg(long)]
+        #[arg(long, value_parser = clap::value_parser!(u32).range(1..))]
         every_months: Option<u32>,
     },
 
@@ -86,7 +91,7 @@ enum Commands {
 
         /// the vehicle in question
         #[arg(long)]
-        vehicle: Option<String>,
+        vehicle: String,
     },
 }
 
@@ -203,14 +208,150 @@ fn run() -> Result<(), Box<dyn Error>> {
             every_miles,
             every_months,
         } => {
-            println!(
-                "[interval] vehicle={vehicle} service={service} every_miles={every_miles:?} every_months={every_months:?}"
-            );
+            // ensures that an interval has at least repeat miles or repeat months
+            if every_miles.is_none() && every_months.is_none() {
+                return Err("give --every-miles, --every-months, or both".into());
+            }
+            let rule = describe_interval(every_miles, every_months);
+
+            // iterates through mutable data intervals to check if it exists, then update
+            let existing = data.intervals.iter_mut().find(|i| {
+                i.vehicle.eq_ignore_ascii_case(&vehicle) && i.service.eq_ignore_ascii_case(&service)
+            });
+            match existing {
+                Some(interval) => {
+                    interval.every_miles = every_miles;
+                    interval.every_months = every_months;
+                    println!("Updated interval: {service} on {vehicle} {rule}");
+                }
+                None => {
+                    println!("Set interval: {service} on {vehicle} {rule}");
+                    data.intervals.push(MaintenanceInterval {
+                        vehicle,
+                        service,
+                        every_miles,
+                        every_months,
+                    });
+                }
+            }
+            storage::save(path, &data)?;
         }
         Commands::Due { miles, vehicle } => {
-            println!("[due] miles={miles} vehicle={vehicle:?}");
+            let today = Local::now().date_naive();
+            let intervals: Vec<&MaintenanceInterval> = data
+                .intervals
+                .iter()
+                .filter(|i| i.vehicle.eq_ignore_ascii_case(&vehicle))
+                .collect();
+
+            if intervals.is_empty() {
+                println!("No intervals set for {vehicle}. Add one with `carlog interval`.");
+                return Ok(());
+            }
+
+            println!("{vehicle} at {miles} mi, {today}:");
+            for interval in intervals {
+                // last iterates through the data records and filters for ones with
+                // equal vehicle and service strings (ignoring case)
+                let last = data
+                    .records
+                    .iter()
+                    .filter(|r| {
+                        r.vehicle.eq_ignore_ascii_case(&interval.vehicle)
+                            && r.service.eq_ignore_ascii_case(&interval.service)
+                    })
+                    .max_by_key(|r| (r.date, r.id));
+
+                // if last is not Some, then prints never logged service
+                let Some(last) = last else {
+                    println!("  {:<9} {:<20} never logged", "DUE", interval.service);
+                    continue;
+                };
+
+                let mut status = Status::Ok;
+                let mut parts = Vec::new();
+
+                if let Some(every) = interval.every_miles {
+                    // convert to i64 to allow negatives, letting overdue work properly
+                    let due_at = i64::from(last.miles) + i64::from(every);
+                    let left = due_at - i64::from(miles);
+                    // turns miles left into a status, and .max() keeps the worse of it and the current status
+                    status = status.max(Status::from_left(left, DUE_SOON_MILES));
+                    parts.push(format!("{due_at} mi ({})", left_text(left, "mi")));
+                }
+
+                if let Some(every) = interval.every_months {
+                    // due date = last service date + N months (checked_ returns None instead of crashing on overflow)
+                    let due_on = last
+                        .date
+                        .checked_add_months(Months::new(every))
+                        .ok_or("due date is out of range")?;
+                    let left = (due_on - today).num_days();
+                    status = status.max(Status::from_left(left, DUE_SOON_DAYS));
+                    parts.push(format!("{due_on} ({})", left_text(left, "days")));
+                }
+
+                println!(
+                    "  {:<9} {:<20} last {} @ {} mi; due {}",
+                    status.label(),
+                    interval.service,
+                    last.date,
+                    last.miles,
+                    parts.join(" or ")
+                );
+            }
         }
     }
 
     Ok(())
+}
+
+// Status is an enum
+// PartialOrd lets status comparisons happen using operators
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Status {
+    Ok,
+    DueSoon,
+    Overdue,
+}
+
+impl Status {
+    /// decides the status based on distance left and distance qualifying as "soon"
+    fn from_left(left: i64, soon: i64) -> Status {
+        if left < 0 {
+            Status::Overdue
+        } else if left <= soon {
+            Status::DueSoon
+        } else {
+            Status::Ok
+        }
+    }
+
+    /// sets label for status reports
+    fn label(self) -> &'static str {
+        match self {
+            Status::Ok => "OK",
+            Status::DueSoon => "DUE SOON",
+            Status::Overdue => "OVERDUE",
+        }
+    }
+}
+
+/// builds the string describing every N miles, N months, or both
+fn describe_interval(every_miles: Option<u32>, every_months: Option<u32>) -> String {
+    match (every_miles, every_months) {
+        (Some(m), Some(mo)) => format!("every {m} mi or {mo} months"),
+        (Some(m), None) => format!("every {m} mi"),
+        (None, Some(mo)) => format!("every {mo} months"),
+        (None, None) => String::new(),
+    }
+}
+
+/// number of miles left, if negative then over
+fn left_text(left: i64, unit: &str) -> String {
+    if left < 0 {
+        format!("{} {unit} over", -left)
+    } else {
+        format!("{left} {unit} left")
+    }
 }
