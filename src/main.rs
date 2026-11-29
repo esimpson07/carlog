@@ -15,7 +15,7 @@ const DUE_SOON_DAYS: i64 = 30;
 
 /// carlog is a program that logs maintenance work on cars
 #[derive(Parser)]
-#[command(name = "carlog", version, about)]
+#[command(version, about)]
 struct Cli {
     #[command(subcommand)]
     command: Commands,
@@ -26,11 +26,11 @@ enum Commands {
     /// adds one log, with specified vehicle, service, mileage, date, and/or note
     Add {
         /// a vehicle is a car name or model, like 2026 Toyota Camry
-        #[arg(long)]
+        #[arg(long, value_parser = parse_name)]
         vehicle: String,
 
         /// a service is some kind of maintenance performed, like Oil Change
-        #[arg(long)]
+        #[arg(long, value_parser = parse_name)]
         service: String,
 
         /// a mileage log logs the odometer reading, like 32000
@@ -49,11 +49,11 @@ enum Commands {
     /// lists service records
     List {
         /// filters listing criteria to info tied to a vehicle
-        #[arg(long)]
+        #[arg(long, value_parser = parse_name)]
         vehicle: Option<String>,
 
         /// filters listing criteria to info tied to a service
-        #[arg(long)]
+        #[arg(long, value_parser = parse_name)]
         service: Option<String>,
     },
 
@@ -66,11 +66,11 @@ enum Commands {
     /// sets the interval for maintenance
     Interval {
         /// selects the vehicle this applies to
-        #[arg(long)]
+        #[arg(long, value_parser = parse_name)]
         vehicle: String,
 
         /// selects the type of service
-        #[arg(long)]
+        #[arg(long, value_parser = parse_name)]
         service: String,
 
         // ensures all values are 1 or greater, to avoid 0 or negative repeats
@@ -90,7 +90,7 @@ enum Commands {
         miles: u32,
 
         /// the vehicle in question
-        #[arg(long)]
+        #[arg(long, value_parser = parse_name)]
         vehicle: String,
     },
 }
@@ -120,7 +120,12 @@ fn run() -> Result<(), Box<dyn Error>> {
             // gets the largest id from the data and then adds 1 to get the new id so they never repeat after a remove
             let id = data.records.iter().map(|r| r.id).max().unwrap_or(0) + 1;
             // date gets set to the specified date or the current, if none is specified
-            let date = date.unwrap_or_else(|| Local::now().date_naive());
+            let today = Local::now().date_naive();
+            let date = date.unwrap_or(today);
+            // rejects future dates
+            if date > today {
+                return Err(format!("--date {date} is in the future (today is {today})").into());
+            }
 
             let record = ServiceRecord {
                 id,
@@ -238,6 +243,21 @@ fn run() -> Result<(), Box<dyn Error>> {
         }
         Commands::Due { miles, vehicle } => {
             let today = Local::now().date_naive();
+
+            // miles must be higher than the highest logged mileage
+            let highest = data
+                .records
+                .iter()
+                .filter(|r| r.vehicle.eq_ignore_ascii_case(&vehicle))
+                .map(|r| r.miles)
+                .max()
+                .unwrap_or(0);
+            if miles < highest {
+                return Err(format!(
+                    "--miles {miles} is lower than the highest logged mileage for {vehicle} ({highest} mi)"
+                )
+                .into());
+            }
             let intervals: Vec<&MaintenanceInterval> = data
                 .intervals
                 .iter()
@@ -308,7 +328,7 @@ fn run() -> Result<(), Box<dyn Error>> {
 
 // Status is an enum
 // PartialOrd lets status comparisons happen using operators
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(PartialEq, Eq, PartialOrd, Ord)]
 enum Status {
     Ok,
     DueSoon,
@@ -335,6 +355,15 @@ impl Status {
             Status::Overdue => "OVERDUE",
         }
     }
+}
+
+/// checks if name is a string and trims whitespace off of it, returns Err if empty
+fn parse_name(s: &str) -> Result<String, String> {
+    let name = s.trim();
+    if name.is_empty() {
+        return Err("can't be empty".to_string());
+    }
+    Ok(name.to_string())
 }
 
 /// builds the string describing every N miles, N months, or both
