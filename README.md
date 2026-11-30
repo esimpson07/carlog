@@ -106,7 +106,7 @@ Removed record #2: tire rotation on camry at 30500 mi, 2026-08-14
 - Dates are formatted as YYYY-MM-DD instead of MM-DD-YYYY. Additionally, if you leave out --date, it just uses the current day.
 - Names ignore case, so no need to type Camry or Toyota specifically every time.
 - `due` needs `--vehicle` and the vehicle's current mileage in `--miles`.
-- Running `interval` again on the same vehicle replaces the old one with the new interval.
+- Running `interval` again on the same vehicle on a specific service replaces the old one with the new one.
 - You can run `cargo run -- <command> --help` to see all the options a command has.
 
 ## Roadmap
@@ -130,4 +130,4 @@ Removed record #2: tire rotation on camry at 30500 mi, 2026-08-14
 
 ## Demo
 
-[Video walkthrough]
+[Video walkthrough](https://youtu.be/YZdbFoJsq10)
